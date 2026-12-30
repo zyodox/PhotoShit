@@ -12657,10 +12657,16 @@ var PL_BUILD = 'b261009-pro';
   }
   // Zooming is the scroll wheel's job; the readout is just a click-to-reset.
   document.getElementById('zoomVal').addEventListener('click', ()=> setZoom(1));
-  document.getElementById('btnZoomFit').addEventListener('click', ()=>{
-    const availW = canvasArea.clientWidth - 60, availH = canvasArea.clientHeight - 60;
-    setZoom(Math.max(0.05, Math.min(availW/canvasW, availH/canvasH, 2)));
-  });
+  // The whole canvas in the window, clear of the area's own padding.
+  function fitView(most){
+    const cs = getComputedStyle(canvasArea);
+    const availW = canvasArea.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) - 4;
+    const availH = canvasArea.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom) - 4;
+    // A phone's panels can leave the canvas no room; opening a file then keeps the zoom.
+    if(most === 1 && Math.min(availW, availH) < 80) return;
+    setZoom(Math.max(0.05, Math.min(availW/canvasW, availH/canvasH, most)));
+  }
+  document.getElementById('btnZoomFit').addEventListener('click', ()=> fitView(2));
   canvasArea.addEventListener('wheel', (e)=>{
     // Plain mouse-wheel/trackpad scroll zooms the canvas, anchored under the cursor
     // (matches the "scroll to zoom" convention most image/photo editors use).
@@ -16267,7 +16273,7 @@ var PL_BUILD = 'b261009-pro';
     layers = []; selectedId = null; multiSelected.clear(); canvasW = 1200; canvasH = 800;
     nextId = 1; glDropTextures();
     undoStack = []; redoStack = [];
-    resizeCanvas(); refreshLayerList(); refreshProps(); render();
+    resizeCanvas(); refreshLayerList(); refreshProps(); render(); fitView(1);
     pushHistory();
   });
 
@@ -16632,7 +16638,7 @@ var PL_BUILD = 'b261009-pro';
     selectedId = layers.length ? layers[layers.length-1].id : null;
     multiSelected.clear();
     undoStack = []; redoStack = [];
-    resizeCanvas(); refreshLayerList(); refreshProps(); render();
+    resizeCanvas(); refreshLayerList(); refreshProps(); render(); fitView(1);
     pushHistory();
     if(lost) toast(lost + ' image' + (lost === 1 ? '' : 's') +
       ' in this project could not be decoded — the file is probably incomplete.');
@@ -16847,13 +16853,17 @@ var PL_BUILD = 'b261009-pro';
         layer.cropRect = rect;
         layer.mask = makeOpaqueMask(rect.w, rect.h);
         rebuildOffscreen(layer);
-        if(layers.length === 0){ canvasW = rect.w; canvasH = rect.h; resizeCanvas(); }
-        // No clamp: an image bigger than the canvas is centred and overflows
-        // evenly, rather than being pinned to the top-left corner.
-        layer.x = (canvasW - layer.naturalW)/2;
-        layer.y = (canvasH - layer.naturalH)/2;
+        const first = layers.length === 0;
+        if(first){ canvasW = rect.w; canvasH = rect.h; resizeCanvas(); }
+        // An image bigger than the canvas is scaled down to sit inside it. Only the
+        // scale changes: the layer keeps every pixel, so it can be enlarged again.
+        const fit = Math.min(1, canvasW/layer.naturalW, canvasH/layer.naturalH);
+        layer.scaleX = layer.scaleY = fit;
+        layer.x = (canvasW - layer.naturalW*fit)/2;
+        layer.y = (canvasH - layer.naturalH*fit)/2;
         layers.push(layer);
         selectLayer(layer.id, false);
+        if(first) fitView(1);
       }
       pushHistory();
     } catch(err){
@@ -54251,7 +54261,7 @@ module.exports = ZStream;
         selectedId = top ? top.id : null;
         multiSelected.clear();
         undoStack = []; redoStack = [];
-        resizeCanvas(); refreshLayerList(); refreshProps(); render();
+        resizeCanvas(); refreshLayerList(); refreshProps(); render(); fitView(1);
         pushHistory();
       } else {
         const g = newLayer('group');
