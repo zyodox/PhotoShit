@@ -5361,7 +5361,7 @@ var PL_BUILD = 'b261009-pro';
   // the display's pixel ratio -- add a little
   // headroom, and round UP to the next rung. Never below the floor, so there is
   // always enough detail to edit with; never above the original.
-  const PROXY_TIERS = [1024, 1536, 2048, 3072, 4096, 6144, 8192];
+  const PROXY_TIERS = [1024, 1280, 1536, 1792, 2048, 2560, 3072, 4096, 6144, 8192];
   const PROXY_FLOOR = 1024;
   // Before a layer has been placed there is nothing to measure; this is the
   // long edge it starts at, and the sweep settles it once it is on screen.
@@ -6024,7 +6024,7 @@ var PL_BUILD = 'b261009-pro';
     if(f.motionBlur > 0 || f.zoomBlur > 0){
       const dist = (f.motionBlur || 0) * scale;
       const zoom = (f.zoomBlur || 0)/100;
-      const steps = Math.max(3, Math.min(28, Math.round(Math.max(dist*0.7, zoom*70))));
+      const steps = Math.max(3, Math.min(28, Math.round(Math.max((f.motionBlur || 0)*0.7, zoom*70))));
       const a = (f.motionAngle || 0) * Math.PI/180;
       const dx = Math.cos(a), dy = Math.sin(a);
       const out = blankLike(cur), octx = out.getContext('2d');
@@ -7738,6 +7738,8 @@ var PL_BUILD = 'b261009-pro';
     if(interactTimer) clearTimeout(interactTimer);
     interactTimer = setTimeout(()=>{
       interactTimer = null;
+      // Still holding a slider: the full-size pass can wait for the release.
+      if(document.querySelector('.bs-dragging')){ beginInteract(); return; }
       interacting = false;
       render();                 // settle back to full resolution
     }, 180);
@@ -7787,7 +7789,11 @@ var PL_BUILD = 'b261009-pro';
 
     const lowRes = interacting && !exporting && Math.max(base.width, base.height) > PROXY_MAX;
     const src = lowRes ? proxyOf(layer, base) : base;
-    const ratio = src.width / base.width;
+    // Effect sizes are in the photo's own pixels up to PROXY_FIRST, and in units of
+    // a PROXY_FIRST-sized copy past that, whatever bitmap is being worked on: the
+    // same picture at every zoom, and in the export.
+    const longNat = layer.kind === 'draw' ? 0 : Math.max(layer.naturalW || 0, layer.naturalH || 0);
+    const ratio = longNat ? Math.max(src.width, src.height) / Math.min(PROXY_FIRST, longNat) : src.width / base.width;
     const key = (layer._bmpV||0) + '|' + pixelAdjustKey(f) + '|' + stylizeKey(f);
     const kSlot = lowRes ? '_adjKeyLo' : '_adjKey';
     const cSlot = lowRes ? '_adjCacheLo' : '_adjCache';
@@ -12411,11 +12417,43 @@ var PL_BUILD = 'b261009-pro';
     // the selection, which no document edit can invalidate. rememberGesture()
     // runs straight after the tool's own pushHistory and puts the fresh one back.
     if(!lastGesture || lastGesture.kind !== 'sel') lastGesture = null;
-    undoStack.push(snapshot());
+    const step = snapshot(), top = undoStack[undoStack.length-1];
+    if(top && sameDocument(top, step)){
+      top.selectedId = step.selectedId;
+      histLabelNext = null; historyUnchanged = true;
+      return;
+    }
+    historyUnchanged = false;
+    undoStack.push(step);
     if(undoStack.length > MAX_HISTORY) undoStack.shift();
     redoStack = [];
     labelHistoryTop();
     updateHistoryButtons();
+  }
+  // Whether two snapshots hold the same document, the selected layer aside: an undo
+  // step between them would look like undo doing nothing. Bitmaps are compared by
+  // identity, private caches (_...) not at all, bar the version stamps.
+  let historyUnchanged = false;
+  function sameValue(a, b){
+    if(a === b) return true;
+    if(a == null && b == null) return true;
+    if(typeof a !== 'object' || typeof b !== 'object' || !a || !b) return a !== a && b !== b;
+    if(Array.isArray(a) !== Array.isArray(b)) return false;
+    const pa = Object.getPrototypeOf(a);
+    if(pa !== Object.prototype && pa !== Array.prototype) return false;
+    for(const k of new Set([...Object.keys(a), ...Object.keys(b)])) if(!sameValue(a[k], b[k])) return false;
+    return true;
+  }
+  function sameDocument(a, b){
+    if(a.canvasW !== b.canvasW || a.canvasH !== b.canvasH || a.layers.length !== b.layers.length) return false;
+    return a.layers.every((l, i)=>{
+      const m = b.layers[i];
+      for(const k of new Set([...Object.keys(l), ...Object.keys(m)])){
+        if(k[0] === '_' && !/^_[a-zA-Z]+V$/.test(k)) continue;
+        if(!sameValue(l[k], m[k])) return false;
+      }
+      return true;
+    });
   }
 
   // Overwrites the top entry instead of adding one, so re-running a stroke with
@@ -12470,7 +12508,8 @@ var PL_BUILD = 'b261009-pro';
 
   function rememberGesture(replay){
     if(replayingGesture) return;          // a replay must not re-seed itself
-    if(undoStack.length < 2 || typeof replay !== 'function'){ lastGesture = null; return; }
+    // A stroke that changed nothing left no step of its own to rewind to.
+    if(undoStack.length < 2 || historyUnchanged || typeof replay !== 'function'){ lastGesture = null; return; }
     lastGesture = {
       kind: 'doc',
       before: undoStack[undoStack.length-2],
@@ -12541,9 +12580,11 @@ var PL_BUILD = 'b261009-pro';
     absorbVersions(layers);
     selectedId = s.selectedId;
     multiSelected.clear();
-    resizeCanvas();
-    refreshLayerList(); refreshProps(); render();
-    restoringHistory = false;
+    // Whatever a panel does on the way, history is switched back on.
+    try {
+      resizeCanvas();
+      refreshLayerList(); refreshProps(); render();
+    } finally { restoringHistory = false; }
   }
 
   function undo(){
@@ -13841,15 +13882,45 @@ var PL_BUILD = 'b261009-pro';
       if(!cb || !set.has(cb)){ if(l === base && !bool) carry.clip = true; stash(l, 'clip', false); }
     });
 
-    const full = makeClearCanvas(canvasW, canvasH);
-    try { renderScene(full, 1); }
-    finally { for(let i = undoList.length-1; i >= 0; i--) undoList[i][0][undoList[i][1]] = undoList[i][2]; }
+    // Drawn from the photos themselves rather than the reduced copies the screen
+    // uses, and as densely as the sharpest layer in the run: a big photo scaled
+    // down on a small canvas keeps its detail. Within the size of a large import.
+    let q = 1;
+    for(const l of art){
+      const sc = Math.max(Math.abs(l.scaleX || 1), Math.abs(l.scaleY || 1));
+      if(l.srcCanvas && l.cropRect && !l.svgSrc) q = Math.max(q, 1/sc);
+      else if(l.kind === 'text' || l.kind === 'shape' || l.svgSrc) q = Math.max(q, 2);
+    }
+    q = Math.max(1, Math.min(q, 4, MAX_IMPORT_DIM/Math.max(canvasW, canvasH), Math.sqrt(16e6/(canvasW*canvasH))));
+    const full = makeClearCanvas(Math.round(canvasW*q), Math.round(canvasH*q));
+    const working = [];
+    for(const l of art){
+      if(l._fullRes || l.svgSrc || !l.srcCanvas || !l.cropRect || !l.offscreen) continue;
+      const want = Math.min(Math.round(l.cropRect.w), Math.ceil(Math.abs(layerSize(l).w * (l.scaleX || 1)) * q));
+      if(want <= l.offscreen.width) continue;
+      working.push([l, l.offscreen, l._isProxy, l._bmpV]);
+      rebuildOffscreen(l, want);
+      l._adjKey = null; l._adjKeyLo = null;
+    }
+    const prevOut = renderOutScale;
+    if(interactTimer){ clearTimeout(interactTimer); interactTimer = null; }
+    interacting = false;
+    exporting = true;
+    try { renderScene(full, q); }
+    finally {
+      exporting = false; renderOutScale = prevOut;
+      for(const [l, off, proxy, v] of working){
+        l.offscreen = off; l._isProxy = proxy; l._bmpV = v;
+        l._adjKey = null; l._adjCache = null; l._adjKeyLo = null;
+      }
+      for(let i = undoList.length-1; i >= 0; i--) undoList[i][0][undoList[i][1]] = undoList[i][2];
+    }
 
     let b;
     // getImageData throws on a canvas tainted by a cross-origin import; a
     // canvas-sized layer is still a correct merge, just not a trimmed one.
     try { b = alphaBounds(full); }
-    catch(err){ b = { x:0, y:0, w:canvasW, h:canvasH }; }
+    catch(err){ b = { x:0, y:0, w:full.width, h:full.height }; }
     if(!b){
       toast(bool ? 'That leaves nothing behind \u2014 the layers do not overlap the way the operation needs.'
                  : 'Nothing visible in those layers to merge.');
@@ -13865,7 +13936,8 @@ var PL_BUILD = 'b261009-pro';
     m.cropRect = { x:0, y:0, w:b.w, h:b.h };
     m.mask = makeOpaqueMask(b.w, b.h);
     rebuildOffscreen(m);
-    m.x = b.x; m.y = b.y;
+    m.scaleX = canvasW/full.width; m.scaleY = canvasH/full.height;
+    m.x = b.x*m.scaleX; m.y = b.y*m.scaleY;
     // If the run swallowed its own group, land in whatever that group was in.
     let gid = base.groupId || null;
     while(gid){ const g = getById(gid); if(g && set.has(g)) gid = g.groupId || null; else break; }
@@ -15546,7 +15618,7 @@ var PL_BUILD = 'b261009-pro';
       const have = l.offscreen.width;
       // Up as soon as a bigger rung is needed; down only once it has dropped at
       // least a full rung, so hovering on a boundary never rebuilds back and forth.
-      if(want > have || want <= have*0.7){
+      if(want > have || want <= have*0.84){
         rebuildOffscreen(l, want);
         l._adjKey = null; l._adjKeyLo = null;
         l._thumb = null; l._thumbTag = null;
@@ -18479,6 +18551,23 @@ var PL_BUILD = 'b261009-pro';
     }
   });
   function undo_redo_guard(fn){ dropLiveFill(); fn(); }
+  // Ctrl+Z belongs to a field only while something has been typed into it. A menu,
+  // or a box that was merely clicked, gives the focus up and the document undoes.
+  let fieldTyped = null;
+  window.addEventListener('focusin', ()=>{ fieldTyped = null; }, true);
+  window.addEventListener('input', (e)=>{ if(e.isTrusted && e.target === document.activeElement && e.target.tagName !== 'SELECT') fieldTyped = e.target; }, true);
+  window.addEventListener('change', (e)=>{ if(e.target === fieldTyped) fieldTyped = null; }, true);
+  window.addEventListener('keydown', (e)=>{
+    if(!(e.ctrlKey || e.metaKey) || e.altKey || !(key_is(e, 'z') || key_is(e, 'y'))) return;
+    const el = document.activeElement;
+    if(el && el !== document.body && el !== fieldTyped && isTypingTarget() && !el.isContentEditable) el.blur();
+  }, true);
+  // Pressing a slider's track keeps the focus where it was, so whatever box was
+  // open elsewhere is closed (and its value kept) here.
+  window.addEventListener('pointerdown', (e)=>{
+    const el = document.activeElement;
+    if(el && el !== e.target && /^(INPUT|SELECT|TEXTAREA)$/.test(el.tagName) && e.target.closest && e.target.closest('.bs-track')) el.blur();
+  }, true);
   function key_is(e, k){ return e.key && e.key.toLowerCase() === k; }
 
   window.addEventListener('mousedown', (e)=>{
@@ -31464,7 +31553,51 @@ var PL_BUILD = 'b261009-pro';
   var labTexV = 0;
   function labKey(f){
     if(!labActive(f)) return '-';
-    return [f.labId, JSON.stringify(f.labParams || {}), f.labMix, f.labTime, labKeepAlpha(f) ? 1 : 0, labTexV].join('~');
+    return [f.labId, JSON.stringify(f.labParams || {}), f.labMix, f.labTime, labKeepAlpha(f) ? 1 : 0, labTexV, labReady(f) ? 1 : 0].join('~');
+  }
+  // Compiling a big shader can hold the page for a second or two, so on screen it
+  // is handed to the browser to do in the background and the layer is drawn without
+  // it until it is ready. The answer is part of the cache key above, which is what
+  // gets the layer drawn again. An export or a bake waits for the real thing.
+  function labReady(f){
+    const L = labCtx(), s = LAB_BY_ID[f.labId];
+    if(!L || !s) return true;
+    const want = s.blur != null ? [['lab-blur', LAB_BLUR_FRAG], ['lab-composite', LAB_COMPOSITE_FRAG]] : [[s.id, null]];
+    let ready = true;
+    for(const [key, src] of want){
+      if(L.progs.has(key) || L.failed.has(key)) continue;
+      if(exporting || !L.par){ labProgram(L, key, src || labWrap(s)); continue; }
+      ready = false;
+      if(!L.pend.has(key)){
+        L.pend.set(key, labStart(L, src || labWrap(s)));
+        labWaitSoon();
+      }
+    }
+    return ready;
+  }
+  function labStart(L, fragSrc){
+    const gl = L.gl, fs = gl.createShader(gl.FRAGMENT_SHADER), p = gl.createProgram();
+    gl.shaderSource(fs, fragSrc); gl.compileShader(fs);
+    gl.attachShader(p, L.vs); gl.attachShader(p, fs);
+    gl.bindAttribLocation(p, 0, 'position');
+    gl.linkProgram(p);
+    return { p, fs };
+  }
+  let labWaiting = null;
+  function labWaitSoon(){
+    if(labWaiting) return;
+    labWaiting = setTimeout(()=>{
+      labWaiting = null;
+      const L = labCtx();
+      if(!L || !L.par) return;
+      let done = false;
+      for(const [key, c] of [...L.pend]){
+        if(!L.gl.getProgramParameter(c.p, L.par.COMPLETION_STATUS_KHR)) continue;
+        labProgram(L, key, null); done = true;      // takes the finished program up
+      }
+      if(done) render();
+      if(L.pend.size) labWaitSoon();
+    }, 30);
   }
 
   // ---------------- GPU context ----------------
@@ -31525,6 +31658,7 @@ var PL_BUILD = 'b261009-pro';
                                          antialias:false, depth:false, stencil:false }); } catch(err){}
     if(!gl){ labGL = { dead:true }; console.warn('Shader Lab: WebGL 2 is not available.'); return null; }
     const L = { cv, gl, progs:new Map(), failed:new Set(), tex:new Map(), uni:new Map(), fbo:[], maxDim:0 };
+    L.par = gl.getExtension('KHR_parallel_shader_compile'); L.pend = new Map();
     L.vs = labCompile(gl, gl.VERTEX_SHADER, LAB_VERT, 'vertex');
     const buf = gl.createBuffer();
     gl.bindBuffer(gl.ARRAY_BUFFER, buf);
@@ -31555,15 +31689,14 @@ var PL_BUILD = 'b261009-pro';
     if(L.progs.has(key)) return L.progs.get(key);
     if(L.failed.has(key)) return null;
     const gl = L.gl;
-    const fs = labCompile(gl, gl.FRAGMENT_SHADER, fragSrc, key);
-    if(!fs || !L.vs){ L.failed.add(key); return null; }
-    const p = gl.createProgram();
-    gl.attachShader(p, L.vs); gl.attachShader(p, fs);
-    gl.bindAttribLocation(p, 0, 'position');
-    gl.linkProgram(p);
-    gl.deleteShader(fs);
-    if(!gl.getProgramParameter(p, gl.LINK_STATUS)){
-      console.warn('Shader Lab: ' + key + ' failed to link\n' + gl.getProgramInfoLog(p));
+    if(!L.vs){ L.failed.add(key); return null; }
+    const c = L.pend.get(key) || labStart(L, fragSrc);
+    L.pend.delete(key);
+    const p = c.p, linked = gl.getProgramParameter(p, gl.LINK_STATUS);
+    const why = linked ? '' : (gl.getShaderInfoLog(c.fs) || '') + '\n' + gl.getProgramInfoLog(p);
+    gl.deleteShader(c.fs);
+    if(!linked){
+      console.warn('Shader Lab: ' + key + ' failed to build\n' + why);
       gl.deleteProgram(p); L.failed.add(key); return null;
     }
     const uni = {};
@@ -31684,7 +31817,7 @@ var PL_BUILD = 'b261009-pro';
   function applyLab(src, f, scale){
     const s = LAB_BY_ID[f.labId];
     const L = labCtx();
-    if(!s || !L) return src;
+    if(!s || !L || !labReady(f)) return src;
     const gl = L.gl;
     const sw = src.width, sh = src.height;
     if(!sw || !sh) return src;
