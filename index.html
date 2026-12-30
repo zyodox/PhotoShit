@@ -13,13 +13,13 @@
        --accent means exactly one thing -- this is on / this is selected. */
     --bg:#111113; --bg-grad-top:#111113; --bg-grad-bottom:#111113;
     --panel:#1c1c1f; --panel-alt:#222226; --border:#323238; --border-hi:#45454d;
-    --text:#ececef; --muted:#9b9ba4; --faint:#6e6e78;
+    --text:#ececef; --muted:#9b9ba4; --faint:#8f8f9a;
     --accent:#4c8dff; --accent-dim:rgba(76,141,255,.16); --accent-line:rgba(76,141,255,.55);
     --danger:#f06a6a;
     --icon:#c9c9d0;
     /* The filled button that does the thing. Same hue as state, so the UI has a
        single accent; it is the fill, not a second colour, that marks it out. */
-    --hot:#3b7ef5; --hot-hi:#5590ff; --hot-dim:#1d3c72; --on-hot:#ffffff;
+    --hot:#2f6fe4; --hot-hi:#3a7bf0; --hot-dim:#1d3c72; --on-hot:#ffffff;
     --surface:#26262a; --surface-hi:#2f2f34;
     --line:#2a2a2f;
     --focus:#7fb0ff;
@@ -1558,6 +1558,15 @@
     .ai-state .bar.indet i, .ai-hud .bar.indet i, .skel{animation:none;}
     *{transition-duration:0s !important;}
   }
+
+  /* ---- Legibility: labels at their full width, nothing under 10px or too faint ---- */
+  .opt-strip .chan-seg{flex:0 0 auto; display:inline-flex; margin-top:0;}
+  .opt-strip .chan-seg button{flex:0 0 auto; padding:0 11px; white-space:nowrap; overflow:visible; max-width:none;}
+  .hist-head small{font-size:11px;}
+  .hist-row.future{opacity:.72;}
+  .hist-row.cur b, .hist-row.future b{color:var(--text);}
+  #layerList li .badge{font-size:10.5px;}
+  #layerList li.selected .info .mode, #layerList li.selected .badge{color:var(--text); opacity:.85;}
 </style>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -2301,8 +2310,8 @@
           <div class="bslider" id="lvGamma" data-label="Midtones" data-min="0.1" data-max="3" data-default="1" data-amin="0.1" data-amax="9.99" data-step="0.01"
                title="Above 1 brightens the midtones, below 1 darkens them"></div>
           <div class="bs-row">
-            <div class="bslider" id="lvOutB" data-label="Output Black" data-min="0" data-max="255" data-default="0" data-amin="0" data-amax="255" data-step="1"></div>
-            <div class="bslider" id="lvOutW" data-label="Output White" data-min="0" data-max="255" data-default="255" data-amin="0" data-amax="255" data-step="1"></div>
+            <div class="bslider" id="lvOutB" data-label="Out Black" data-min="0" data-max="255" data-default="0" data-amin="0" data-amax="255" data-step="1"></div>
+            <div class="bslider" id="lvOutW" data-label="Out White" data-min="0" data-max="255" data-default="255" data-amin="0" data-amax="255" data-step="1"></div>
           </div>
           <div class="row2" style="margin-top:8px;">
             <button id="lvAuto" title="Stretch the tonal range to fill black to white">Auto Tone</button>
@@ -54576,8 +54585,8 @@ module.exports = ZStream;
       // smart block.
       '.tr-ai{flex:0 0 auto; width:100%; display:flex; flex-direction:column; align-items:center; gap:2px;',
       '  padding:8px 0; border-top:1px solid var(--line); background:linear-gradient(180deg, rgba(76,141,255,.07), rgba(76,141,255,0));}',
-      '.tr-ai-h{display:flex; align-items:center; gap:2px; height:16px; margin-bottom:4px; font-size:9.5px; font-weight:700;',
-      '  letter-spacing:.08em; color:var(--accent); user-select:none;}',
+      '.tr-ai-h{display:flex; align-items:center; gap:2px; height:16px; margin-bottom:4px; font-size:10.5px; font-weight:700;',
+      '  letter-spacing:.01em; color:var(--accent); user-select:none;}',
       '.tr-ai-h svg.ic{width:11px; height:11px;}',
       '.tr-ai button svg.ic{color:var(--accent);}',
       '.tr-ai button:hover svg.ic{color:#fff;}',
